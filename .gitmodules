@@ -4,6 +4,7 @@
 [submodule "_tools/pluginval"]
 	path = _tools/pluginval
 	url = https://github.com/Tracktion/pluginval
+	ignore = untracked
 [submodule "_tools/JUCE"]
 	path = _tools/JUCE
 	url = https://github.com/juce-framework/JUCE
