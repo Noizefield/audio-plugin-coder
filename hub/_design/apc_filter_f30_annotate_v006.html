@@ -35,8 +35,8 @@
         Esc = close popup. Every control is focusable and keyboard driven.
   URL:  ?surface=day  ?anatomy=1
 
-  No network, no web fonts, no dependencies. ASCII only, except the middle dot
-  (U+00B7) used as a copy separator, as in the reference language.
+  The preset browser uses same-origin APC kit assets; there is no network access
+  or web font. ASCII only, except the middle dot (U+00B7) used as a copy separator.
 -->
 <style>
 /* ============================================================================
@@ -859,6 +859,28 @@ html[data-drawer="on"] .an-drawer{display:flex;}
   background:var(--panel-2); color:var(--ink-2); cursor:pointer;}
 .an-sheet .row button:hover{color:var(--ink);}
 </style>
+<link rel="stylesheet" href="/kit/apc-components.css">
+<style>
+/* APC preset-browser tokens mapped onto the F-30 paper palette. */
+html[data-surface="night"] { --apc-accent-text:#FF7B64; --apc-accent-ink:#1A0A08; }
+html[data-surface="day"] { --apc-accent-text:#A6331F; --apc-accent-ink:#FFFFFF; }
+#dd-preset, .apc-kb-backdrop {
+  --accent:var(--sig); --accent-text:var(--apc-accent-text); --accent-ink:var(--apc-accent-ink);
+  --plate-2:var(--panel-2); --inset:var(--well);
+  --r-control:var(--r-ctl); --r-panel:var(--r-card); --stroke:var(--hair); --stroke-2:2px;
+  --label-spacing:var(--tr-label); --t-label:var(--t-micro); --t-value:var(--t-cap); --t-title:var(--t-cap);
+  --apc-overlay:rgba(4,12,17,.78); --apc-danger:var(--danger); --apc-danger-text:var(--danger);
+  --ok:var(--sig-2); --ok-text:var(--ink);
+  color:var(--ink);
+}
+#dd-preset { cursor:default; }
+#dd-preset .apc-preset-chip { display:flex; flex:1 1 auto; min-width:0; }
+#dd-preset .apc-pc { flex:1 1 auto; width:100%; min-width:0; justify-content:flex-end; gap:.3rem; }
+#dd-preset .apc-pc__browse { flex:1 1 auto; min-width:0; max-width:9rem; align-items:center; padding:.2rem .35rem; font-family:var(--font-num); font-size:var(--t-micro); }
+#dd-preset .apc-pc__name { max-width:7rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#dd-preset .apc-pc__step, #dd-preset .apc-pc__save { flex:none; font-size:var(--t-micro); }
+.apc-kb-backdrop { z-index:500; }
+</style>
 </head>
 <body>
 <div class="stage">
@@ -876,12 +898,11 @@ html[data-drawer="on"] .an-drawer{display:flex;}
       <span class="t2">User interface sample</span>
     </div>
 
-    <button class="c field" id="dd-preset" data-el="dropdown" data-name="Dropdown"
-            aria-haspopup="listbox" aria-expanded="false" style="--x:38;--y:1.4;--w:25;--h:3.2">
+    <div class="c field" id="dd-preset" data-el="dropdown" data-name="Dropdown"
+         style="--x:38;--y:1.4;--w:25;--h:3.2">
       <span class="k">Preset</span>
-      <span class="v" id="dd-preset-v">004 HARMONIC VEIL</span>
-      <span class="cv"></span>
-    </button>
+      <div class="apc-preset-chip" data-apc="preset-chip"></div>
+    </div>
 
     <div class="c seg" id="seg-ab" data-el="segmented" data-name="Segmented"
          role="group" aria-label="Preset slot" style="--x:64;--y:1.4;--w:9;--h:3.2">
@@ -1980,25 +2001,71 @@ function drawXY(){
    09  UI WIRING
    ======================================================================= */
 const plateEl = $("#plate");
+let samplePresetState = null;
+function callApc(name, args, quiet){
+  const mock = window.APC && window.APC.mock;
+  if (!mock || typeof mock.call !== "function") return Promise.resolve(null);
+  return mock.call(name, args || {}).then((result) => {
+    if (result && result.error && !quiet && window.APC.toast) window.APC.toast.warn(result.message || "Preset action failed.");
+    return result;
+  });
+}
+function writePresetParam(id, value){
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) callApc("apc.param.set", { id, value:Number(numeric.toFixed(6)) }, true);
+}
+function applyPresetParam(event){
+  if (!event || event.value === undefined) return;
+  const value = Number(event.value);
+  if (!Number.isFinite(value)) return;
+  switch (event.id){
+    case "cutoff_hz": K.cutoff.setValue(value, true); drawParams(); break;
+    case "resonance_pct": K.reso.setValue(0.5 + clamp(value,0,100) / 100 * 13.5, true); drawParams(); break;
+    case "drive_db": K.drive.setValue(value, true); drawParams(); break;
+    case "gain_db": SL.gain.setValue(value, true); S.gain = value; drawWave(); break;
+    case "attack_s": S.env.a = clamp(value * 1000, 1, 2000); SL.a.setValue(S.env.a, true); drawEnv(); break;
+    case "decay_s": S.env.d = clamp(value * 1000, 1, 2000); SL.d.setValue(S.env.d, true); drawEnv(); break;
+    case "sustain_pct": S.env.s = clamp(value, 0, 100); SL.s.setValue(S.env.s, true); drawEnv(); break;
+    case "release_s": S.env.r = clamp(value * 1000, 1, 4000); SL.r.setValue(S.env.r, true); drawEnv(); break;
+  }
+}
+function applyPresetState(event){
+  const state = event && event.state ? event.state : event;
+  if (!state || !state.ab) return;
+  samplePresetState = state;
+  $$("#seg-ab button").forEach((button, index) => {
+    button.setAttribute("aria-pressed", String((index === 0 ? "A" : "B") === state.ab.active));
+  });
+}
+function initPresetFromMenu(){
+  callApc("apc.presets.state").then((state) => {
+    if (!state || state.error) return;
+    const ask = state.current && state.current.dirty && state.loadBehavior !== "instant" && window.APC && window.APC.__kb && window.APC.__kb.confirm;
+    const confirmed = ask
+      ? window.APC.__kb.confirm({ title:"Unsaved changes", message:"Reset to INIT and discard the unsaved changes to \"" + state.current.name + "\"?", ok:"Discard and init", cancel:"Keep editing", danger:true })
+      : Promise.resolve(true);
+    Promise.resolve(confirmed).then((yes) => { if (yes) callApc("apc.presets.init"); });
+  });
+}
 
 const K = {};
 K.cutoff = knob($("#kn-cutoff"), { min:20, max:20000, log:true, def:1200, unit:"hz",
   onStart(){ S.ghost = S.freq.slice(); drawGraph(); },
   onEnd(){ S.ghost = null; drawGraph(); },
-  on(){ drawParams(); } });
+  on(v){ drawParams(); writePresetParam("cutoff_hz", v); } });
 K.reso = knob($("#kn-reso"), { min:0.5, max:14, def:2.4, unit:"q", ticks:21,
   onStart(){ S.ghost = S.freq.slice(); drawGraph(); },
   onEnd(){ S.ghost = null; drawGraph(); },
-  on(){ drawParams(); } });
+  on(v){ drawParams(); writePresetParam("resonance_pct", (v - 0.5) / 13.5 * 100); } });
 K.drive = knob($("#kn-drive"), { min:0, max:24, def:3, unit:"db", ticks:21,
-  on(){ drawParams(); } });
+  on(v){ drawParams(); writePresetParam("drive_db", v); } });
 
 const SL = {};
-SL.gain = slider($("#sl-gain"), { min:-24, max:24, def:0, fmt:(v)=>fmtDb(v,1) });
-SL.a = slider($("#sl-a"), { min:1, max:2000, def:12, log:true, fmt:(v)=>Math.round(v) });
-SL.d = slider($("#sl-d"), { min:1, max:2000, def:240, log:true, fmt:(v)=>Math.round(v) });
-SL.s = slider($("#sl-s"), { min:0, max:100, def:55, fmt:(v)=>Math.round(v) });
-SL.r = slider($("#sl-r"), { min:1, max:4000, def:480, log:true, fmt:(v)=>Math.round(v) });
+SL.gain = slider($("#sl-gain"), { min:-24, max:24, def:0, fmt:(v)=>fmtDb(v,1), on(v){ S.gain = v; drawWave(); writePresetParam("gain_db", v); } });
+SL.a = slider($("#sl-a"), { min:1, max:2000, def:12, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.a = v; drawEnv(); writePresetParam("attack_s", v / 1000); } });
+SL.d = slider($("#sl-d"), { min:1, max:2000, def:240, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.d = v; drawEnv(); writePresetParam("decay_s", v / 1000); } });
+SL.s = slider($("#sl-s"), { min:0, max:100, def:55, fmt:(v)=>Math.round(v), on(v){ S.env.s = v; drawEnv(); writePresetParam("sustain_pct", v); } });
+SL.r = slider($("#sl-r"), { min:1, max:4000, def:480, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.r = v; drawEnv(); writePresetParam("release_s", v / 1000); } });
 
 function drawParams(){
   S.cutoff = K.cutoff.value();
@@ -2022,6 +2089,8 @@ function applyXY(fromPad){
   if (fromPad){
     K.cutoff.setValue(S.cutoff, true);
     K.reso.setValue(S.reso, true);
+    writePresetParam("cutoff_hz", S.cutoff);
+    writePresetParam("resonance_pct", (S.reso - 0.5) / 13.5 * 100);
   }
   analyse(); drawGraph(); drawXY();
   const f = fmtHz(S.cutoff);
@@ -2039,7 +2108,11 @@ function wireSeg(el, onPick){
   }));
   return { btns, pick(i){ btns[i].click(); } };
 }
-wireSeg($("#seg-ab"));
+wireSeg($("#seg-ab"), (button, index) => {
+  const target = index === 0 ? "A" : "B";
+  if (samplePresetState && samplePresetState.ab.active === target) return;
+  callApc("apc.presets.ab", { action:"toggle" });
+});
 wireSeg($("#seg-surface"), (b) => setSurface(b.dataset.surfaceSet));
 wireSeg($("#seg-trig"), (b) => { S.trig = b.textContent.trim().toUpperCase(); drawScope(); });
 wireSeg($("#seg-slope"), (b) => {
@@ -2160,17 +2233,6 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && popNode) closePop(); });
 
-/* preset dropdown -------------------------------------------------------- */
-const PRESETS = ["INIT", "SLOW GLASS", "TIDE LINE", "GLASS CUT", "HARMONIC VEIL", "IRON DUST"];
-const ddPreset = $("#dd-preset");
-ddPreset.addEventListener("click", () => {
-  openPop(ddPreset, PRESETS.map((p, i) => ({
-    label: String(i).padStart(3, "0") + "  " + p,
-    checked: i === 4,
-    pick(){ $("#dd-preset-v").textContent = String(i).padStart(3, "0") + " " + p; }
-  })), { header:"Preset bank A", role:"listbox" });
-});
-
 /* type dropdown ---------------------------------------------------------- */
 const ddType = $("#dd-type");
 ddType.addEventListener("click", () => {
@@ -2184,8 +2246,8 @@ ddType.addEventListener("click", () => {
 const btnMenu = $("#btn-menu");
 btnMenu.addEventListener("click", () => {
   openPop(btnMenu, [
-    { label:"Init preset", sc:"Ctrl+I" },
-    { label:"Copy A to B", sc:"Ctrl+Shift+C" },
+    { label:"Init preset", sc:"Ctrl+I", pick:initPresetFromMenu },
+    { label:"Copy A to B", sc:"Ctrl+Shift+C", pick(){ callApc("apc.presets.ab", { action:"copyAtoB" }); } },
     "-",
     { label:"Specimen index", sc:"A", checked:S.anatomy, pick(){ setAnatomy(true); } },
     { label:"Paper day", sc:"T", checked:S.surface === "day",
@@ -2537,6 +2599,8 @@ function drawAll(){
   drawXY();
 }
 
+window.APC_F30_SAMPLE = { applyParam:applyPresetParam, applyPresetState:applyPresetState };
+
 readTheme();
 K.cutoff.setValue(1200, true);
 K.reso.setValue(2.4, true);
@@ -2582,6 +2646,25 @@ if (window.ResizeObserver){
   }).observe(plateEl);
 }
 requestAnimationFrame(frame);
+})();
+</script>
+
+<script src="/kit/apc-fit.js"></script>
+<script src="/kit/apc-kit.js"></script>
+<script src="/kit/apc-mock.js"></script>
+<script src="/kit/apc-license-ui.js"></script>
+<script src="/kit/apc-presets.js"></script>
+<script>
+(function(){
+  "use strict";
+  var APC = window.APC, sample = window.APC_F30_SAMPLE;
+  if (!APC || !APC.mock || !sample) return;
+  APC.mock.scenario("demo");
+  APC.mock.on("param", sample.applyParam);
+  APC.mock.on("preset", sample.applyPresetState);
+  APC.mount(document);
+  APC.mock.call("apc.params.list").then(function (params) { params.forEach(sample.applyParam); });
+  APC.mock.call("apc.presets.state").then(sample.applyPresetState);
 })();
 </script>
 

@@ -95,10 +95,12 @@
         help: { what: "Filter cutoff frequency.", effect: "Higher values let more high frequencies through.", how: "Drag up to open the filter." },
         modulation: [{ src: "lfo1", amount: 35, polarity: "bipolar", min: 200, max: 4000, bypass: false },
                      { src: "env1", amount: -20, polarity: "unipolar", min: 20, max: 20000, bypass: false }], midiCc: 74 }),
-      P("resonance_pct", "Resonance", "%", 0, 100, 20, { group: "filter" }),
-      P("drive_db", "Drive", "dB", 0, 24, 0, { group: "filter", modulation: [{ src: "lfo2", amount: 10, polarity: "unipolar", min: 0, max: 12, bypass: true }] }),
-      P("attack_s", "Attack", "s", 0.001, 5, 0.005, { skew: 0.3, group: "env" }),
-      P("release_s", "Release", "s", 0.005, 10, 0.4, { skew: 0.3, group: "env" }),
+      P("resonance_pct", "Resonance", "%", 0, 100, 14.074074, { group: "filter" }),
+      P("drive_db", "Drive", "dB", 0, 24, 3, { group: "filter", modulation: [{ src: "lfo2", amount: 10, polarity: "unipolar", min: 0, max: 12, bypass: true }] }),
+      P("attack_s", "Attack", "s", 0.001, 5, 0.012, { skew: 0.3, group: "env" }),
+      P("decay_s", "Decay", "s", 0.001, 5, 0.24, { skew: 0.3, group: "env" }),
+      P("sustain_pct", "Sustain", "%", 0, 100, 55, { group: "env" }),
+      P("release_s", "Release", "s", 0.005, 10, 0.48, { skew: 0.3, group: "env" }),
       P("osc_wave", "Waveform", "", 0, 3, 1, { choices: ["Sine", "Saw", "Square", "Triangle"], group: "osc", value: "Saw", "default": "Saw", step: 1 }),
       P("detune_ct", "Detune", "ct", -50, 50, 0, { group: "osc" }),
       P("mix_pct", "Mix", "%", 0, 100, 100, { group: "out" }),
@@ -136,6 +138,11 @@
     v.cutoff_hz = Math.round(150 + ((item.n * 937) % 9000));
     v.resonance_pct = (item.n * 7) % 70;
     v.drive_db = (item.n * 3) % 18;
+    v.attack_s = 0.001 + ((item.n * 37) % 600) / 1000;
+    v.decay_s = 0.02 + ((item.n * 83) % 980) / 1000;
+    v.sustain_pct = 5 + (item.n * 17) % 90;
+    v.release_s = 0.03 + ((item.n * 131) % 1500) / 1000;
+    v.gain_db = ((item.n * 7) % 13) - 6;
     v.mix_pct = 60 + (item.n * 11) % 41;
     return v;
   }

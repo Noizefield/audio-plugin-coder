@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-06
+
+### Added
+- Added a Hub dependency report that ties compatibility evidence to exact third-party commits and checks upstream releases only when explicitly requested.
+- Added a complete preset-system guide and Hub walkthrough, including the 09 C-kit preset browser and its mock-only sample controls.
+- Added live consistency checks for APC workflow locations, canonical skills, and legacy skill aliases.
+
+### Changed
+- Updated the Visage integration and recorded the exact dependency pins and tested compatibility evidence.
+- The APC builders now apply the tracked Visage compatibility patch automatically for Visage plugins on clean submodule checkouts.
+- Hub launchers now pass Python and CMake version information into the dashboard when the Node process cannot start child processes.
+
+### Fixed
+- Fixed the 09 C-kit sample's preset integration and refreshed the lower-right ADSR envelope graphic when envelope controls change.
+- Fixed mojibake in Hub text and made compatibility and consistency results readable from the Hub.
+
 ## [2.0.0] - 2026-11-19
 
 APC 2.0 turns the framework from "AI scaffolds a plugin" into "AI ships a product": presets, licensing,

@@ -9,7 +9,7 @@
  * POST /api/v1/plugins/:name/annotations, and
  * POST /api/v1/design/:id/tuning); those additionally require a
  * loopback peer/Host/Origin. Inline scripts run only on the repository-owned,
- * self-contained canonical design reference route; no arbitrary script or network access.
+ * repository-owned design reference route; its CSP permits local kit assets but no network access.
  *
  * Usage:
  *   node hub/server.js [--port 4872] [--no-open] [--repo <path>]
@@ -230,8 +230,11 @@ const LEGACY_SKILLS = new Set([
 ]);
 function isAliasStub(dir) {
   try {
-    const first = (fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8').split(/\r?\n/)[0] || '').trim();
-    return first.startsWith('# Alias:');
+    const text = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+    const alias = text.match(/^# Alias:\s+[A-Za-z0-9_-]+\s+->\s+([A-Za-z0-9_-]+)\s*$/m);
+    const canonical = text.match(/^Canonical instructions live in `\.\.\/([A-Za-z0-9_-]+)\/SKILL\.md`\./m);
+    return !!(alias && canonical && alias[1] === canonical[1]
+      && exists(path.join(path.dirname(dir), canonical[1], 'SKILL.md')));
   } catch {
     return false;
   }
@@ -385,11 +388,17 @@ let toolCache = null;
 let toolCacheAt = 0;
 function runVer(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 8000, windowsHide: true }, (err, stdout) => {
-      if (err) return resolve(null);
-      const line = String(stdout || '').split(/\r?\n/).find((l) => l.trim());
-      resolve(line ? line.trim().slice(0, 80) : null);
-    });
+    try {
+      execFile(cmd, args, { timeout: 8000, windowsHide: true }, (err, stdout) => {
+        if (err) return resolve(null);
+        const line = String(stdout || '').split(/\r?\n/).find((l) => l.trim());
+        resolve(line ? line.trim().slice(0, 80) : null);
+      });
+    } catch {
+      // Some managed environments deny process creation. Keep the Hub tools
+      // report usable and show that individual version probe as unavailable.
+      resolve(null);
+    }
   });
 }
 async function getTools() {
@@ -399,10 +408,14 @@ async function getTools() {
   const jucePin = (cfg.live && cfg.live.juce && cfg.live.juce.pin)
     || (cfg.example && cfg.example.juce && cfg.example.juce.pin) || null;
   const enableVisage = !!(cfg.live && cfg.live.defaults && cfg.live.defaults.enable_visage);
-  const [python, cmake] = await Promise.all([
+  const [pythonProbe, cmakeProbe] = await Promise.all([
     runVer('python', ['--version']),
     runVer('cmake', ['--version']),
   ]);
+  // Launchers in managed shells can pass versions they have already resolved
+  // when this Node process cannot spawn child processes itself.
+  const python = pythonProbe || process.env.APC_HUB_PYTHON_VERSION || null;
+  const cmake = cmakeProbe || process.env.APC_HUB_CMAKE_VERSION || null;
   toolCache = {
     juce: { path: '_tools/JUCE', present: isDir(path.join(REPO_ROOT, '_tools', 'JUCE')), pin: jucePin },
     pluginval: pluginvalInfo(),
@@ -468,6 +481,8 @@ function getDocRaw(id) {
 
 let updateCache = null;
 let updateCacheAt = 0;
+let dependencyUpstreamCache = null;
+let dependencyUpstreamCacheAt = 0;
 function fetchLatestRelease() {
   return new Promise((resolve) => {
     const req = https.get({
@@ -528,18 +543,197 @@ async function getUpdate() {
   return out;
 }
 
+function parseGitmodules() {
+  let text = '';
+  try { text = fs.readFileSync(path.join(REPO_ROOT, '.gitmodules'), 'utf8'); } catch { return []; }
+  const entries = [];
+  let current = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const section = raw.match(/^\s*\[submodule\s+"([^"]+)"\]\s*$/i);
+    if (section) {
+      if (current && current.path) entries.push(current);
+      current = { name: section[1], path: null, url: null };
+      continue;
+    }
+    if (!current) continue;
+    const value = raw.match(/^\s*(path|url)\s*=\s*(.*?)\s*$/i);
+    if (value) current[value[1].toLowerCase()] = value[2];
+  }
+  if (current && current.path) entries.push(current);
+  return entries.filter((entry) => entry.path);
+}
+
+function githubRepoFromUrl(url) {
+  const match = String(url || '').match(/(?:https?:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i);
+  return match ? match[1] : null;
+}
+
+function pathInsideRepo(rel) {
+  const full = path.resolve(REPO_ROOT, rel);
+  const fromRoot = path.relative(REPO_ROOT, full);
+  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith('..' + path.sep) || path.isAbsolute(fromRoot)) return null;
+  return full;
+}
+
+function readGitHead(directory) {
+  let gitDir = path.join(directory, '.git');
+  if (!isDir(gitDir)) {
+    let pointer = '';
+    try { pointer = fs.readFileSync(gitDir, 'utf8'); } catch { return null; }
+    const match = pointer.match(/^gitdir:\s*(.+?)\s*$/im);
+    if (!match) return null;
+    gitDir = path.resolve(directory, match[1].replace(/[\\/]/g, path.sep));
+  }
+  let head = '';
+  try { head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim(); } catch { return null; }
+  if (/^[0-9a-f]{40}$/i.test(head)) return head.toLowerCase();
+  const ref = head.match(/^ref:\s*(refs\/[A-Za-z0-9_./-]+)$/);
+  if (!ref || ref[1].split('/').includes('..')) return null;
+  const refFile = path.resolve(gitDir, ...ref[1].split('/'));
+  const rel = path.relative(gitDir, refFile);
+  if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
+  try {
+    const loose = fs.readFileSync(refFile, 'utf8').trim();
+    if (/^[0-9a-f]{40}$/i.test(loose)) return loose.toLowerCase();
+  } catch { /* try packed refs */ }
+  try {
+    const packed = fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8');
+    const line = packed.split(/\r?\n/).find((item) => item.endsWith(' ' + ref[1]));
+    const match = line && line.match(/^([0-9a-f]{40}) /i);
+    return match ? match[1].toLowerCase() : null;
+  } catch { return null; }
+}
+
+function githubJson(apiPath) {
+  return new Promise((resolve) => {
+    const req = https.get({
+      hostname: 'api.github.com',
+      path: apiPath,
+      headers: { 'User-Agent': 'apc-hub', Accept: 'application/vnd.github+json' },
+      timeout: 6000,
+    }, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; if (body.length > 65536) req.destroy(); });
+      res.on('end', () => {
+        if (res.statusCode === 404) return resolve({ none: true });
+        if (res.statusCode !== 200) return resolve({ error: 'upstream-http-' + res.statusCode });
+        try { resolve({ data: JSON.parse(body) }); } catch { resolve({ error: 'bad-upstream-json' }); }
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve({ error: 'timeout' }); });
+    req.on('error', (err) => resolve({ error: String((err && err.code) || 'network') }));
+  });
+}
+
+async function getDependencyReport(checkUpstream) {
+  const entries = parseGitmodules();
+  const compatibility = readJson(path.join(REPO_ROOT, 'schemas', 'apc-dependency-compatibility.json'), { dependencies: [] });
+  const receipts = Array.isArray(compatibility.dependencies) ? compatibility.dependencies : [];
+  const dependencies = entries.map((entry) => {
+    const directory = pathInsideRepo(entry.path);
+    const sha = directory ? readGitHead(directory) : null;
+    const receipt = receipts.find((item) => item.path === entry.path && String(item.commit || '').toLowerCase() === String(sha || '').toLowerCase());
+    return {
+      name: entry.name,
+      path: entry.path,
+      repository: githubRepoFromUrl(entry.url),
+      source: entry.url,
+      installed: { commit: sha, tag: receipt ? receipt.release || null : null },
+      compatibility: receipt ? {
+        state: receipt.state || 'VERIFIED',
+        commit: receipt.commit,
+        checkedAt: receipt.checkedAt || null,
+        evidence: receipt.evidence || [],
+        note: receipt.note || null,
+      } : { state: sha ? 'UNVERIFIED' : 'NOT_INSTALLED', commit: null, evidence: [], note: null },
+      upstream: { state: checkUpstream ? 'UNCHECKED' : 'NOT_CHECKED', tag: null, url: null, relation: null },
+    };
+  });
+
+  if (!checkUpstream) {
+    const hasCached = dependencyUpstreamCache && Date.now() - dependencyUpstreamCacheAt < 24 * 3600 * 1000;
+    const cachedByPath = hasCached ? new Map(dependencyUpstreamCache.dependencies.map((item) => [item.path, item.upstream])) : null;
+    if (cachedByPath) for (const dependency of dependencies) {
+      const cached = cachedByPath.get(dependency.path);
+      if (cached && cached.commit === dependency.installed.commit) dependency.upstream = cached;
+    }
+    return { checkedAt: hasCached ? dependencyUpstreamCache.checkedAt : null, policy: compatibility.policy || null, dependencies };
+  }
+
+  const checkedAt = new Date().toISOString();
+  const upstreamRows = await Promise.all(dependencies.map(async (dependency) => {
+    if (!dependency.repository) return { path: dependency.path, commit: dependency.installed.commit, result: { state: 'UNSUPPORTED_SOURCE', tag: null, url: null, relation: null } };
+    const repoPath = '/repos/' + dependency.repository.split('/').map(encodeURIComponent).join('/');
+    const release = await githubJson(repoPath + '/releases/latest');
+    if (release.none) return { path: dependency.path, commit: dependency.installed.commit, result: { state: 'NO_RELEASE', tag: null, url: null, relation: null } };
+    if (release.error || !release.data || !release.data.tag_name) {
+      return { path: dependency.path, commit: dependency.installed.commit, result: { state: 'UNCHECKED', tag: null, url: null, relation: release.error || 'missing-release-tag' } };
+    }
+    const upstream = { state: 'UNCHECKED', tag: release.data.tag_name, url: release.data.html_url || null, relation: null, commit: dependency.installed.commit };
+    if (!dependency.installed.commit) return { path: dependency.path, commit: null, result: Object.assign(upstream, { state: 'NOT_INSTALLED' }) };
+    const compare = await githubJson(repoPath + '/compare/' + encodeURIComponent(dependency.installed.commit) + '...' + encodeURIComponent(upstream.tag) + '?per_page=1');
+    if (compare.error || compare.none || !compare.data || !compare.data.status) {
+      upstream.relation = compare.error || 'compare-unavailable';
+      return { path: dependency.path, commit: dependency.installed.commit, result: upstream };
+    }
+    const state = String(compare.data.status).toLowerCase();
+    upstream.relation = state;
+    if (state === 'identical') upstream.state = 'CURRENT';
+    else if (state === 'ahead') upstream.state = 'UPDATE_AVAILABLE';
+    else if (state === 'behind') upstream.state = 'LOCAL_AHEAD';
+    else if (state === 'diverged') upstream.state = 'DIVERGED';
+    return { path: dependency.path, commit: dependency.installed.commit, result: upstream };
+  }));
+  dependencyUpstreamCache = { checkedAt, dependencies: upstreamRows.map((item) => ({ path: item.path, commit: item.commit, upstream: item.result })) };
+  dependencyUpstreamCacheAt = Date.now();
+  const byPath = new Map(upstreamRows.map((item) => [item.path, item]));
+  for (const dependency of dependencies) {
+    const checked = byPath.get(dependency.path);
+    if (checked && checked.commit === dependency.installed.commit) dependency.upstream = checked.result;
+  }
+  return { checkedAt, policy: compatibility.policy || null, dependencies };
+}
+
 function getConsistency() {
   const checks = [];
-  const commandsEmpty = listFiles(path.join(REPO_ROOT, 'commands')).length === 0
-    && listDirs(path.join(REPO_ROOT, 'commands')).length === 0;
-  checks.push({ id: 'root-commands', label: 'root commands/ empty → pointer: use .agents/workflows', level: commandsEmpty ? 'na' : 'warn' });
-  const rootSkills = listFiles(path.join(REPO_ROOT, 'skills'));
-  checks.push({ id: 'root-skills', label: 'root skills/ = ' + (rootSkills.length ? rootSkills.join(', ') : 'empty'), level: 'na' });
+  const rootCommands = path.join(REPO_ROOT, 'commands');
+  const commandsEmpty = listFiles(rootCommands).length === 0 && listDirs(rootCommands).length === 0;
+  const wfBase = path.join(REPO_ROOT, '.agents', 'workflows');
+  const primaryWorkflows = listFiles(wfBase).filter((f) => /^apc-[\w-]+\.md$/.test(f));
+  const commandsReady = commandsEmpty && primaryWorkflows.length > 0;
+  checks.push({
+    id: 'root-commands',
+    label: commandsReady
+      ? 'root commands/ is unused; ' + primaryWorkflows.length + ' canonical APC workflows are in .agents/workflows/'
+      : commandsEmpty ? 'root commands/ is empty and .agents/workflows/ has no APC workflows' : 'unexpected files in root commands/',
+    level: commandsReady ? 'ok' : 'warn',
+  });
+
+  const rootSkillsBase = path.join(REPO_ROOT, 'skills');
+  const rootSkillDirs = listDirs(rootSkillsBase);
+  const rootSkillFiles = listFiles(rootSkillsBase);
+  const rootSkillPackages = rootSkillDirs.filter((name) => exists(path.join(rootSkillsBase, name, 'SKILL.md')));
+  const agentSkillsBase = path.join(REPO_ROOT, '.agents', 'skills');
+  const agentSkillCount = listDirs(agentSkillsBase).length;
+  const skillsReady = rootSkillFiles.length === 0 && rootSkillPackages.length === rootSkillDirs.length
+    && rootSkillPackages.length > 0 && agentSkillCount > 0;
+  checks.push({
+    id: 'root-skills',
+    label: skillsReady
+      ? 'Codex package skill(s): ' + rootSkillPackages.join(', ') + '; APC workflow skills: .agents/skills/ (' + agentSkillCount + ' entries)'
+      : 'root skills package and .agents/skills inventory need review',
+    level: skillsReady ? 'ok' : 'warn',
+  });
   const skillsBase = path.join(REPO_ROOT, '.agents', 'skills');
   const legacy = listDirs(skillsBase).filter((d) => LEGACY_SKILLS.has(d));
   const liveLegacy = legacy.filter((d) => !isAliasStub(path.join(skillsBase, d)));
-  checks.push({ id: 'legacy-skills', label: liveLegacy.length ? 'legacy skill_* dirs with real content: ' + liveLegacy.join(', ') : (legacy.length ? 'legacy skill_* dirs, all alias stubs kept as redirects: ' + legacy.join(', ') : 'no legacy skill dirs'), level: liveLegacy.length ? 'warn' : 'ok' });
-  const wfBase = path.join(REPO_ROOT, '.agents', 'workflows');
+  checks.push({
+    id: 'legacy-skills',
+    label: liveLegacy.length
+      ? 'legacy skill_* folders contain non-alias content; review: ' + liveLegacy.join(', ')
+      : (legacy.length ? 'skill_* folders are compatibility aliases to canonical skills: ' + legacy.join(', ') : 'no legacy skill aliases'),
+    level: liveLegacy.length ? 'warn' : 'ok',
+  });
   const broken = [];
   for (const f of listFiles(wfBase).filter((f) => f.endsWith('.md') && !f.startsWith('apc-'))) {
     let body = '';
@@ -596,6 +790,52 @@ function stripEffective(map) {
   const out = {};
   for (const [id, e] of Object.entries(map)) out[id] = { value: e.value, source: e.source };
   return out;
+}
+function getPresetSystem() {
+  const presetSchema = readJson(path.join(REPO_ROOT, 'schemas', 'apc-preset.schema.json'), null);
+  const vocabulary = readJson(path.join(REPO_ROOT, 'schemas', 'pmx1-vocabulary.json'), null);
+  const standards = readJson(path.join(REPO_ROOT, 'schemas', 'apc-standards.json'), null);
+  if (!presetSchema || !vocabulary || !standards) {
+    return { available: false, framework: packageVersion(), error: 'preset-schema-unavailable' };
+  }
+  const options = Array.isArray(standards.options) ? standards.options : [];
+  const option = (id) => options.find((entry) => entry.id === id) || null;
+  const list = (items, key) => (Array.isArray(items) ? items : []).map((entry) => typeof entry === 'string'
+    ? { slug: entry, label: entry }
+    : { slug: entry.slug || entry.key || '', label: entry.label || entry.key || entry.slug || '', ...(key && entry[key] != null ? { value: entry[key] } : {}) });
+  const axes = (Array.isArray(vocabulary.axes) ? vocabulary.axes : []).map((entry) => ({
+    key: entry.key, label: entry.label, mandatory: !!entry.mandatory, words: Array.isArray(entry.words) ? entry.words : [],
+  }));
+  const presetOptions = {};
+  [
+    'preset.hierarchy', 'preset.sound_ext', 'preset.kit_ext', 'preset.seq_ext', 'preset.patch_ext',
+    'preset.pack_ext', 'preset.preset_ext', 'preset.data_root', 'preset.export_mode', 'preset.factory_delivery',
+    'preset.factory_install', 'preset.host_program_list', 'preset.taxonomy', 'engine.state_scope',
+  ].forEach((id) => {
+    const entry = option(id);
+    if (entry) presetOptions[id] = { default: entry.default, values: entry.values || null, summary: entry.summary || null };
+  });
+  return {
+    available: true,
+    framework: packageVersion(),
+    format: (presetSchema.properties && presetSchema.properties.schema && presetSchema.properties.schema.const) || 'apc-preset/1.0',
+    kinds: list(presetSchema.properties && presetSchema.properties.kind && presetSchema.properties.kind.enum),
+    taxonomy: {
+      id: vocabulary.taxonomy || 'PMX/1',
+      version: vocabulary.version || null,
+      appendOnly: !!(vocabulary.rules && vocabulary.rules.append_only),
+      store: (vocabulary.rules && vocabulary.rules.store) || 'slug',
+      tagLimit: vocabulary.rules && vocabulary.rules.tags ? vocabulary.rules.tags.max : null,
+      moodLimit: vocabulary.rules && vocabulary.rules.moods ? vocabulary.rules.moods : null,
+      mandatoryAxes: vocabulary.rules && vocabulary.rules.mandatory_axes_for_factory || [],
+      categories: list(vocabulary.categories),
+      axes,
+      moods: list(vocabulary.moods),
+      genres: list(vocabulary.genres),
+      articulations: list(vocabulary.articulations),
+    },
+    options: presetOptions,
+  };
 }
 function getStandards() {
   let std;
@@ -733,9 +973,9 @@ const KIT_DEMO_CSS = ['apc-core.css', 'apc-components.css', 'apc-widgets.css', '
 const KIT_FALLBACK_SCENARIOS = ['demo', 'trial', 'licensed', 'unverified', 'update-available', 'update-failed', 'io-error'];
 const KIT_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-// The canonical annotated APC face is self-contained and has inline CSS/JS.
-// Keep the normal component-demo CSP strict; allow inline scripts only on this
-// exact, repository-owned design source route.
+// The canonical annotated APC face has inline CSS/JS and uses local /kit/ assets
+// for the preset browser. Keep the normal component-demo CSP strict; allow inline
+// scripts only on this exact, repository-owned design source route.
 const KIT_REFERENCE_CSP = KIT_CSP.replace("default-src 'self';", "default-src 'self'; script-src 'self' 'unsafe-inline';");
 
 function kitDir() {
@@ -1173,7 +1413,7 @@ function serveKitTheme(urlPath, res) {
 // ─── Reference plugin + design document routes (read-only) ──────────────────
 // APC Minimal's sole visual source is the annotated F-30 reference in hub/_design.
 // The Hub serves that document byte-for-byte at /kit-demo/_reference?surface=night|day.
-// Its inline script is trusted only on this route; the source has no external assets or network access.
+// Its inline script and same-origin /kit/ assets are trusted only on this route; network access stays denied.
 //   /kit-reference/<file>        allow-listed reference/*.js|css|svg|png (one path segment, no traversal)
 //   /api/v1/design/<id>          design_library/<id>/design-system.json (parsed) + tokens.css text
 const KIT_REFERENCE_DIR = 'reference';
@@ -1307,6 +1547,10 @@ async function handleApi(parts, query, res) {
     case 'scripts': return sendJson(res, 200, getScripts());
     case 'templates': return sendJson(res, 200, getTemplates());
     case 'tools': return sendJson(res, 200, await getTools());
+    case 'dependencies': {
+      if (query.refresh) { dependencyUpstreamCache = null; dependencyUpstreamCacheAt = 0; }
+      return sendJson(res, 200, await getDependencyReport(!!query.refresh));
+    }
     case 'docs': {
       if (param) {
         const d = getDocRaw(param);
@@ -1321,6 +1565,7 @@ async function handleApi(parts, query, res) {
     }
     case 'consistency': return sendJson(res, 200, getConsistency());
     case 'standards': return sendJson(res, 200, getStandards());
+    case 'preset-system': return sendJson(res, 200, getPresetSystem());
     case 'kit': return sendJson(res, 200, getKit());
     case 'design': { const d = getDesignDoc(param); return sendJson(res, d.status, d.body); }   // Reference/Theme-editor region
     default: return sendJson(res, 404, { error: 'unknown-resource' });
@@ -1663,7 +1908,8 @@ const server = http.createServer((req, res) => {
   serveStatic(urlPath, res);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+function startServer(port, openBrowser) {
+server.listen(port == null ? PORT : port, '127.0.0.1', () => {
   const boundPort = server.address().port; // differs from PORT when --port 0
   const url = 'http://localhost:' + boundPort + '/';
   console.log('');
@@ -1675,9 +1921,14 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('  -> ' + url);
   console.log('  repo: ' + REPO_ROOT);
   console.log('');
-  if (!NO_OPEN) {
+  if (openBrowser == null ? !NO_OPEN : openBrowser) {
     const cmd = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
     const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
     require('child_process').spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
   }
 });
+}
+
+if (require.main === module) startServer();
+
+module.exports = { server, startServer, getDependencyReport, parseGitmodules, readGitHead };

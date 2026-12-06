@@ -67,11 +67,14 @@ Then open `http://localhost:4872/` (opens automatically unless `--no-open`).
 | `/api/v1/scripts` | `scripts/` inventory with synopses |
 | `/api/v1/templates` | `templates/` tree |
 | `/api/v1/tools` | JUCE/pluginval/visage presence + live toolchain |
+| `/api/v1/dependencies` | installed Git submodule pins matched to exact-commit compatibility evidence; local only by default |
+| `/api/v1/dependencies?refresh=1` | explicitly check each GitHub submodule's latest release and compare it with the installed pin (cached 24h; never changes pins) |
 | `/api/v1/docs` | chapter index over `docs/*.md` |
 | `/api/v1/docs/:id` | raw markdown (rendered client-side) |
 | `/api/v1/update` | installed vs latest GitHub release (cached 24h, `?refresh=1` forces) |
 | `/api/v1/consistency` | tidy-up radar checks |
 | `/api/v1/standards` | standards registry (`schemas/apc-standards.json`) + global block (`apc.config.json`) + per-plugin blocks (`status.json`) + effective value and source per option |
+| `/api/v1/preset-system` | preset format, PMX/1 vocabulary counts, and preset-related standard defaults (read from canonical schemas) |
 | `POST /api/v1/config` | save full config (validated, `.bak` backup); an optional `standards` block is validated against the registry (global-scope ids, typed values) |
 | `POST /api/v1/plugins/:name/annotations` | save review annotations to the plugin's design folder |
 | `/preview/:design/:file` | design preview assets in a new tab |
@@ -126,17 +129,20 @@ through its guarded Hub endpoint.
 The APC Minimal design library is named in the Hub around this source. The reference page remains the original
 **APC FILTER F-30** face: a 120 x 70 grid, `1 rem` per cell, with its product structure, styling, inline simulation
 and interactions. It declares its 30/30 element coverage and includes Night/Day, specimen anatomy, transport,
-filter, graph, spectrum, meter, XY, sequence and envelope details. The COMPONENTS tab remains the kit gallery and
-documents additional registered components separately.
+filter, graph, spectrum, meter, XY, sequence and envelope details. Its preset chip opens the shared APC preset
+browser, and the sample mock feeds loaded filter, gain and ADSR values into the face; editing those controls marks
+the active preset as modified. Only same-origin kit assets are used, with network connections denied. The COMPONENTS
+tab remains the kit gallery and documents additional registered components separately.
 
 The Hub toolbar provides **Night / Day**, **Scale**, an element locator, **Reload** and **Open Source**. The source
 retains its Night/Day controls, T/A/Space/Esc keyboard controls and annotation interactions. The iframe loads when
 the page is opened, not at Hub start.
 
 `hub/_design/apc_filter_f30_annotate_v006.html` is the sole visual source of truth for APC Minimal. 09c serves
-the bytes unchanged; it does not substitute another page or copy its styles into a second reference. The APC
-Minimal library name and editable token/element documentation are presented around this source. The focused Hub
-checks verify byte-for-byte serving, the source element types, its 120:70 grid, and token/tuning routes.
+the bytes unchanged; it does not substitute another page or copy its styles into a second reference. The source
+loads the preset browser from the local `/kit/` route under a reference-only CSP. The APC Minimal library name and
+editable token/element documentation are presented around this source. The focused Hub checks verify byte-for-byte
+serving, the source element types, its 120:70 grid, and token/tuning routes.
 
 ### COMPONENTS tab
 
@@ -226,8 +232,21 @@ KIT invariants: no process execution; the only KIT write is the revision-checked
 plain files of the kit folder (traversal, symlinks, `tests/` and markdown are refused); `/kit-reference/` serves only
 the allow-listed files of `reference/`; demo pages are static output with CSP `default-src 'self'`, no
 external URLs and no inline script. The one exception is `/kit-demo/_reference`: it serves the v006 source
-byte-for-byte, so its route-specific CSP permits that file's own inline script and style while still denying
-all network connections (`connect-src 'none'`, no external URLs).
+byte-for-byte, so its route-specific CSP permits that file's inline script and style plus same-origin `/kit/`
+scripts and styles, while still denying all network connections (`connect-src 'none'`, no external URLs).
+
+## PRESETS page (`09d PRESETS`)
+
+APC's preset overview is driven by `/api/v1/preset-system`: it reads the preset schema, PMX/1 vocabulary and
+product standards registry, then shows the asset kinds, taxonomy counts, mandatory factory axes and standard
+defaults. It distinguishes the APC package version from the `apc-preset/1.0` file format and PMX/1 vocabulary.
+
+The full `APC Preset System` guide appears in the Documentation/Help menu, and the page links to the
+KIT preset-browser demo at `/kit-demo/presets`. That browser uses mock data and mock actions; it does not scan or
+modify installed plugin preset folders. The guide covers typed and flat packs, PMX tags, stable IDs, parameter and
+sample references, per-user storage, host state, validation/promotion, safe I/O and plugin integration.
+
+Deep link: `http://localhost:4872/#09d-presets`.
 
 ## Layout
 

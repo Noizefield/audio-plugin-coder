@@ -1,0 +1,48 @@
+{
+  "schema": "apc-dependency-compatibility/1.0",
+  "policy": "Compatibility evidence applies only to the exact upstream commit. A newer release remains unverified until APC builds and validates it.",
+  "dependencies": [
+    {
+      "name": "Visage",
+      "path": "_tools/visage",
+      "repository": "VitalAudio/visage",
+      "release": "v1.0.0",
+      "commit": "5754ff8184cd0ba47a6f0a54a5f4a71974301036",
+      "state": "VERIFIED",
+      "checkedAt": "2026-12-06",
+      "evidence": [
+        { "label": "Gnarly3 VST3 build, Windows x64", "result": "passed" },
+        { "label": "Gnarly3 Standalone build, Windows x64", "result": "passed" },
+        { "label": "Pluginval strictness 5", "result": "passed" }
+      ],
+      "note": "Validated with patches/visage/0001-fix-resize-leaks-and-dpi-clip.patch applied."
+    },
+    {
+      "name": "JUCE",
+      "path": "_tools/JUCE",
+      "repository": "juce-framework/JUCE",
+      "release": "9.0.1",
+      "commit": "e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8",
+      "state": "VERIFIED",
+      "checkedAt": "2026-12-06",
+      "evidence": [
+        { "label": "Gnarly3 VST3 build, Windows x64", "result": "passed" },
+        { "label": "Gnarly3 Standalone build, Windows x64", "result": "passed" }
+      ],
+      "note": "Verified as the JUCE commit used in the Visage 1.0.0 integration build."
+    },
+    {
+      "name": "pluginval",
+      "path": "_tools/pluginval",
+      "repository": "Tracktion/pluginval",
+      "release": null,
+      "commit": "82bab7650f5302630eb7cfdbd708074ce52ba910",
+      "state": "VERIFIED",
+      "checkedAt": "2026-12-06",
+      "evidence": [
+        { "label": "Gnarly3 VST3, Pluginval strictness 5", "result": "passed" }
+      ],
+      "note": "Verified as the pluginval source commit used to validate the Visage 1.0.0 integration build."
+    }
+  ]
+}

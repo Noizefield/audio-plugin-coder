@@ -387,6 +387,21 @@ private:
         Move
     };
 
+    // Visage 1.0 added a wayland_display argument to Renderer::initialize().
+    // Keep APC's windowless bootstrap working with both that API and the
+    // older two-argument API while the supported submodule pin is migrated.
+    template <typename RendererType>
+    static auto initializeWindowlessRenderer(RendererType& renderer, int)
+        -> decltype(renderer.initialize(nullptr, nullptr, false), void()) {
+        renderer.initialize(nullptr, nullptr, false);
+    }
+
+    template <typename RendererType>
+    static auto initializeWindowlessRenderer(RendererType& renderer, long)
+        -> decltype(renderer.initialize(nullptr, nullptr), void()) {
+        renderer.initialize(nullptr, nullptr);
+    }
+
     void dispatchMouse(const juce::MouseEvent& e, MouseDispatch type) {
         if (!event_root_)
             return;
@@ -449,7 +464,7 @@ private:
         // off the HWND so the composite layer's swap chain is the only one
         // bound to the window (two swap chains on one HWND = crash). Caps
         // need a live renderer, so init precedes swapChainSupported().
-        visage::Renderer::instance().initialize(nullptr, nullptr);
+        initializeWindowlessRenderer(visage::Renderer::instance(), 0);
 
         canvas_ = std::make_unique<visage::Canvas>();
 

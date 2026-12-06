@@ -794,10 +794,10 @@ K.drive = knob($("#kn-drive"), { min:0, max:24, def:3, unit:"db", ticks:21,
 
 const SL = {};
 SL.gain = slider($("#sl-gain"), { min:-24, max:24, def:0, fmt:(v)=>fmtDb(v,1) });
-SL.a = slider($("#sl-a"), { min:1, max:2000, def:12, log:true, fmt:(v)=>Math.round(v) });
-SL.d = slider($("#sl-d"), { min:1, max:2000, def:240, log:true, fmt:(v)=>Math.round(v) });
-SL.s = slider($("#sl-s"), { min:0, max:100, def:55, fmt:(v)=>Math.round(v) });
-SL.r = slider($("#sl-r"), { min:1, max:4000, def:480, log:true, fmt:(v)=>Math.round(v) });
+SL.a = slider($("#sl-a"), { min:1, max:2000, def:12, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.a = v; drawEnv(); } });
+SL.d = slider($("#sl-d"), { min:1, max:2000, def:240, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.d = v; drawEnv(); } });
+SL.s = slider($("#sl-s"), { min:0, max:100, def:55, fmt:(v)=>Math.round(v), on(v){ S.env.s = v; drawEnv(); } });
+SL.r = slider($("#sl-r"), { min:1, max:4000, def:480, log:true, fmt:(v)=>Math.round(v), on(v){ S.env.r = v; drawEnv(); } });
 
 function drawParams(){
   S.cutoff = K.cutoff.value();

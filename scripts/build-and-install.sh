@@ -79,6 +79,25 @@ fi
 echo "Configuring build..."
 VISAGE_FLAG=""
 if $USE_VISAGE; then
+    VISAGE_DIR="$ROOT_PATH/_tools/visage"
+    VISAGE_PATCH="$ROOT_PATH/patches/visage/0001-fix-resize-leaks-and-dpi-clip.patch"
+    if [[ ! -d "$VISAGE_DIR" ]]; then
+        echo "ERROR: Visage submodule is missing: $VISAGE_DIR. Run git submodule update --init _tools/visage." >&2
+        exit 1
+    fi
+    if [[ ! -f "$VISAGE_PATCH" ]]; then
+        echo "ERROR: Visage compatibility patch is missing: $VISAGE_PATCH" >&2
+        exit 1
+    fi
+    if git -C "$VISAGE_DIR" apply --check "$VISAGE_PATCH" >/dev/null 2>&1; then
+        git -C "$VISAGE_DIR" apply "$VISAGE_PATCH"
+        echo "Applied APC Visage compatibility patch."
+    elif git -C "$VISAGE_DIR" apply --reverse --check "$VISAGE_PATCH" >/dev/null 2>&1; then
+        echo "APC Visage compatibility patch is already applied."
+    else
+        echo "ERROR: Visage source does not match the pinned commit or is partially patched. See patches/visage/README.md." >&2
+        exit 1
+    fi
     VISAGE_FLAG="-DAPC_ENABLE_VISAGE:BOOL=ON"
 fi
 

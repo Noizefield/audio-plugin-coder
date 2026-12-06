@@ -181,7 +181,7 @@ const docOrder = ['doc-readme', 'doc-build-system', 'doc-codex-compatibility',
   'doc-icon-management-guide', 'doc-installer-creation', 'doc-model-routing',
   'doc-plugin-development-lifecycle', 'doc-project-structure', 'doc-ship-workflow',
   'doc-state-management-deep-dive', 'doc-troubleshooting-guide', 'doc-webview-framework'];
-const docShort = { 'doc-readme': 'README', 'doc-build-system': 'BUILD', 'doc-codex-compatibility': 'CODEX COMPAT', 'doc-codex-orchestration': 'CODEX ORCH', 'doc-command-reference': 'COMMANDS', 'doc-faq': 'FAQ', 'doc-github-actions': 'ACTIONS', 'doc-icon-management-guide': 'ICONS', 'doc-installer-creation': 'INSTALLER', 'doc-model-routing': 'MODELS', 'doc-plugin-development-lifecycle': 'LIFECYCLE', 'doc-project-structure': 'STRUCTURE', 'doc-ship-workflow': 'SHIP', 'doc-state-management-deep-dive': 'STATE', 'doc-troubleshooting-guide': 'TROUBLESHOOT', 'doc-webview-framework': 'WEBVIEW' };
+const docShort = { 'doc-readme': 'README', 'doc-build-system': 'BUILD', 'doc-codex-compatibility': 'CODEX COMPAT', 'doc-codex-orchestration': 'CODEX ORCH', 'doc-command-reference': 'COMMANDS', 'doc-faq': 'FAQ', 'doc-github-actions': 'ACTIONS', 'doc-icon-management-guide': 'ICONS', 'doc-installer-creation': 'INSTALLER', 'doc-model-routing': 'MODELS', 'doc-plugin-development-lifecycle': 'LIFECYCLE', 'doc-preset-system': 'PRESETS', 'doc-project-structure': 'STRUCTURE', 'doc-ship-workflow': 'SHIP', 'doc-state-management-deep-dive': 'STATE', 'doc-troubleshooting-guide': 'TROUBLESHOOT', 'doc-webview-framework': 'WEBVIEW' };
 const docCache = {};
 
 function renderOverview(meta, cfg, update) {
@@ -307,12 +307,12 @@ function renderSkills(skills) {
   const rows = (skills || []).map((s) => [
     mono(s.id),
     s.id === 'audio-plugin-coder' ? 'Codex package (SKILL.md)'
-      : s.aliasStub ? 'alias - keep as redirect'
+      : s.aliasStub ? 'compatibility alias'
       : s.legacy ? 'legacy - needs decision'
       : /^skill_/.test(s.id) ? 'domain' : 'phase',
-    s.hasSkillMd ? (s.aliasStub ? okTok('[ALIAS]') : s.legacy ? warnTok('[LEGACY?]') + ' confirm in tidy-up' : okTok()) : warnTok('[!!]') + ' SKILL.md missing',
+    s.hasSkillMd ? (s.aliasStub ? okTok('[ALIAS] redirects to canonical skill') : s.legacy ? warnTok('[LEGACY] review') : okTok()) : warnTok('[!!]') + ' SKILL.md missing',
   ]);
-  return kicker('03', 'SKILLS', '.agents/skills/ (' + (skills || []).length + ' dirs, single source of truth)') +
+  return kicker('03', 'SKILLS', '.agents/skills/ (' + (skills || []).length + ' entries; Codex package entry in skills/)') +
     table(['Skill dir', 'Kind', 'Flag'], rows) + pager('02-projects', null, '04-commands');
 }
 
@@ -398,15 +398,48 @@ function renderTemplates(t) {
     table(['Template', 'Files', 'Notes'], rows) + pager('06-scripts', null, '08-tools');
 }
 
-function renderTools(t) {
+function renderDependencyReport(report) {
+  if (!report) return '<p class="mono tok-warn">Dependency report unavailable.</p>';
+  const rows = ((report && report.dependencies) || []).map((d) => {
+    const installed = d.installed && d.installed.commit
+      ? esc(d.installed.tag ? d.installed.tag + ' - ' : '') + mono(d.installed.commit.slice(0, 12))
+      : warnTok('NOT INSTALLED');
+    const upstream = d.upstream || {};
+    let update = 'not checked';
+    if (upstream.state === 'CURRENT') update = okTok('CURRENT ' + (upstream.tag || ''));
+    else if (upstream.state === 'UPDATE_AVAILABLE') update = warnTok('UPDATE ' + (upstream.tag || ''));
+    else if (upstream.state === 'LOCAL_AHEAD') update = mono((upstream.tag || '?') + ' - local pin ahead');
+    else if (upstream.state === 'DIVERGED') update = warnTok((upstream.tag || '?') + ' - diverged');
+    else if (upstream.state === 'NO_RELEASE') update = mutTok('no published release');
+    else if (upstream.state === 'NOT_INSTALLED') update = mutTok((upstream.tag || '?') + ' - no local pin');
+    else if (upstream.state === 'UNSUPPORTED_SOURCE') update = mutTok('GitHub release check unsupported');
+    else if (upstream.state === 'UNCHECKED') update = mutTok('check unavailable' + (upstream.relation ? ' - ' + esc(upstream.relation) : ''));
+    const receipt = d.compatibility || {};
+    const evidence = (receipt.evidence || []).map((item) => esc(item.label + ': ' + item.result)).join('<br>');
+    const proof = receipt.state === 'VERIFIED'
+      ? okTok('VERIFIED') + '<br>' + mono('commit ' + String(receipt.commit || '').slice(0, 12)) + (receipt.checkedAt ? '<br>' + mutTok('checked ' + receipt.checkedAt) : '') + (evidence ? '<br>' + evidence : '') + (receipt.note ? '<br>' + esc(receipt.note) : '')
+      : receipt.state === 'NOT_INSTALLED' ? warnTok('NOT INSTALLED') : warnTok('NOT VERIFIED');
+    const releaseUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\//.test(upstream.url || '') ? upstream.url : null;
+    return [mono(d.name) + '<br>' + mutTok(d.path), installed, releaseUrl ? '<a href="' + esc(releaseUrl) + '" target="_blank" rel="noopener">' + esc(upstream.tag || 'release') + '</a>' : esc(upstream.tag || '-'), update, proof];
+  });
+  const checked = report && report.checkedAt ? 'last upstream check ' + report.checkedAt : 'upstream checks run only when requested';
+  if (!rows.length) rows.push([mutTok('no Git submodules found'), '-', '-', '-', '-']);
+  return '<p class="mono mut">' + esc(checked) + '. APC compatibility is tied to the exact commit shown; a release check does not change pins.</p>' +
+    table(['Dependency', 'Installed pin', 'Latest release', 'Release relation', 'APC compatibility'], rows);
+}
+
+function renderTools(t, dependencies) {
+  const toolchainVersionsKnown = !!(t.toolchain.python && t.toolchain.cmake);
   const rows = [
     [mono('JUCE ' + (t.juce.pin || '?') + ' (_tools/JUCE)'), t.juce.present ? 'present, matches pin' : 'MISSING', t.juce.present ? okTok() : warnTok()],
     [mono(t.pluginval.path), t.pluginval.present ? 'prebuilt binary present' : 'MISSING', t.pluginval.present ? okTok() : warnTok()],
     [mono('visage (_tools/visage)'), 'source ' + (t.visage.present ? 'present' : 'MISSING') + ', enable_visage=' + t.visage.enabled, t.visage.present ? okTok() : warnTok()],
-    [mono('node ' + (t.toolchain.node || '?') + ' · python ' + (t.toolchain.python || '?') + ' · ' + (t.toolchain.cmake || 'cmake ?')), 'sampled live', okTok()],
+    [mono('node ' + (t.toolchain.node || '?') + ' · python ' + (t.toolchain.python || '?') + ' · ' + (t.toolchain.cmake || 'cmake ?')), toolchainVersionsKnown ? 'version probes sampled live' : 'python/cmake version probe unavailable', toolchainVersionsKnown ? okTok() : warnTok('VERSION UNKNOWN')],
   ];
   return kicker('08', 'TOOLS', '_tools/ + live toolchain') +
-    table(['Tool', 'State', 'Status'], rows) + pager('07-templates', null, '09-settings');
+    table(['Tool', 'State', 'Status'], rows) +
+    '<div class="dep-head"><h3>THIRD-PARTY DEPENDENCIES</h3><button id="dependency-refresh" type="button">CHECK UPSTREAM RELEASES</button></div>' +
+    '<div id="dependency-report">' + renderDependencyReport(dependencies) + '</div>' + pager('07-templates', null, '09-settings');
 }
 
 function renderSettings(cfg) {
@@ -826,6 +859,74 @@ function wireStandards() {
 
 /* ─── 09c KIT: reference plugin, theme editor, element spec, component gallery: see kit.js ─── */
 
+/* ─── 09d PRESETS: framework preset architecture, derived from schemas ─── */
+function renderPresetSystem(P) {
+  if (!P || !P.available) {
+    return kicker('09d', 'PRESETS', 'schemas/apc-preset.schema.json + schemas/pmx1-vocabulary.json') +
+      '<p class="mono">Preset schema data is unavailable. Check the schemas/ directory. ' + warnTok('[!!]') + '</p>' +
+      pager('09c-kit', null, '10-documentation');
+  }
+  const t = P.taxonomy || {};
+  const options = P.options || {};
+  const count = (items) => Array.isArray(items) ? items.length : 0;
+  const chips = (items, label) => (items || []).map((item) => '<span class="chip">' + esc(label(item)) + '</span>').join(' ');
+  const axisChips = (t.axes || []).map((axis) => '<span class="chip' + (axis.mandatory ? ' cur' : '') + '">' +
+    esc(axis.label) + ' (' + esc(axis.key) + ')' + (axis.mandatory ? ' *' : '') + '</span>').join(' ');
+  const optionRows = [
+    ['preset.hierarchy', 'Asset layout'], ['preset.sound_ext', 'Sound file extension'],
+    ['preset.kit_ext', 'Kit file extension'], ['preset.seq_ext', 'Sequence file extension'],
+    ['preset.patch_ext', 'Patch file extension'], ['preset.pack_ext', 'Pack archive extension'],
+    ['preset.preset_ext', 'Flat preset extension'], ['preset.data_root', 'User data location'],
+    ['preset.export_mode', 'Export format'], ['preset.factory_delivery', 'Factory delivery'],
+    ['preset.factory_install', 'Factory install location'], ['preset.host_program_list', 'Host program list'],
+    ['preset.taxonomy', 'Tag vocabulary'], ['engine.state_scope', 'Sound engine state'],
+  ].filter((row) => options[row[0]]).map((row) => {
+    const item = options[row[0]];
+    const value = item.default == null ? 'chosen per plugin' : String(item.default);
+    const values = item.values && item.values.length ? '<br><span class="mut">Choices: ' + esc(item.values.join(' / ')) + '</span>' : '';
+    return [mono(row[1]), mono(value) + values, esc(item.summary || '')];
+  });
+  return kicker('09d', 'PRESETS', 'schemas/apc-preset.schema.json + schemas/pmx1-vocabulary.json') +
+    '<h2>A portable, searchable content system</h2>' +
+    '<div class="banner"><b>APC framework v' + esc(P.framework || '?') + '</b> defines the tools and workflow. Preset files use the separate, stable <b>' + esc(P.format || 'apc-preset/1.0') + '</b> format; searchable metadata uses <b>' + esc(t.id || 'PMX/1') + '</b> vocabulary v' + esc(t.version || '?') + '. A framework release does not silently change existing preset files.</div>' +
+    '<p class="mono">' +
+      '<span class="chip">' + count(P.kinds) + ' asset kinds</span> ' +
+      '<span class="chip">' + count(t.categories) + ' categories</span> ' +
+      '<span class="chip">' + count(t.axes) + ' sound axes</span> ' +
+      '<span class="chip">' + count(t.moods) + ' moods</span> ' +
+      '<span class="chip">' + count(t.genres) + ' genres</span> ' +
+      '<span class="chip">' + count(t.articulations) + ' articulations</span> ' +
+      '<span class="chip">up to ' + esc(t.tagLimit == null ? '?' : t.tagLimit) + ' free tags</span>' +
+    '</p>' +
+    '<h3>One model, several kinds of content</h3>' +
+    '<p>The schema covers sounds, kits, sequences, patches and flat presets. Typed products keep related assets separate so they can be reused: a sound can be shared by multiple kits, while a patch can reference kits and sequences. Flat products keep one self-contained file per preset, which suits simpler effects. The chosen hierarchy is a plugin standard and a pack never mixes layouts.</p>' +
+    table(['Design choice', 'What it enables'], [
+      [mono('Stable asset IDs'), 'Rename or move files without breaking references; user ratings and favorites stay attached to the asset.'],
+      [mono('Real-world parameters'), 'Store Hz, seconds, dB, choice labels and other user-facing values instead of fragile normalized values or menu indexes.'],
+      [mono('Explicit references'), 'Kits, sequences, patches and samples can point to related assets and be checked before promotion or export.'],
+      [mono('Project state chunks'), 'The host saves a versioned state document; sound-affecting engine settings can travel with the project when configured to do so.'],
+    ]) +
+    '<h3>PMX/1: shared language for finding sounds</h3>' +
+    '<p>Tags are stored as lowercase slugs, not translated labels or numeric positions. The vocabulary is append-only, so new terms can be added without renaming or reordering existing ones. APC provides common categories across instruments and effects, plus axes, moods, genres and articulations.</p>' +
+    '<p class="mono"><b>Categories (' + count(t.categories) + ')</b><br>' + chips(t.categories, (x) => x.label || x.slug) + '</p>' +
+    '<p class="mono"><b>Sound character axes</b> <span class="mut">* required on factory sounds</span><br>' + axisChips + '</p>' +
+    '<p class="mono"><b>Metadata rules:</b> ' + esc(t.moodLimit && t.moodLimit.min || 1) + '-' + esc(t.moodLimit && t.moodLimit.max || 2) + ' moods; up to ' + esc(t.tagLimit || 8) + ' product tags. Factory content requires category, six core axes, 1-2 moods and a description.</p>' +
+    '<h3>Designed around safe editing and recall</h3>' +
+    '<p>Factory content is authored in a work-in-progress area, validated against the preset schema and taxonomy, then promoted as a complete pack. Promotion checks referenced assets and dependencies before it writes. The browser index is disposable and can be rebuilt; user ratings and favorites live separately and survive rescans and pack updates.</p>' +
+    '<p>Save operations are atomic, imports avoid overwriting existing files, and failures should be shown with a useful path. Preset files are not read on the audio thread. Restore starts from current parameter defaults, applies stored values and preserves unknown values so newer projects can survive an older plugin version.</p>' +
+    '<h3>Choices are recorded per product</h3>' +
+    '<p>APC standards make each product choose its hierarchy, file extensions, storage, export behavior, factory delivery and host program-list support. The defaults below are guidance from the standards registry; extensions are deliberately selected for each plugin.</p>' +
+    table(['Standard', 'Default / choices', 'Purpose'], optionRows) +
+    '<h3>Try the browser and read the full guide</h3>' +
+    '<div class="banner"><b>Safe demo:</b> the KIT preset browser uses mock data and mock actions. It does not scan or change any installed plugin\'s real preset folders.</div>' +
+    '<p class="mono"><a class="chip cur" href="/kit-demo/presets" target="_blank" rel="noopener">OPEN MOCK PRESET BROWSER -&gt;</a> ' +
+      '<a class="chip" href="#doc-preset-system">READ THE COMPLETE PRESET GUIDE -&gt;</a> ' +
+      '<a class="chip" href="#09b-standards">VIEW PRESET STANDARDS -&gt;</a></p>' +
+    '<h3>Start a preset pack</h3>' +
+    '<pre class="screen">apc standards plan --plugin &lt;Name&gt;\napc presets init --plugin &lt;Name&gt;\napc presets validate &lt;Plugin&gt;/Assets/presets/_wip --factory --plugin &lt;Name&gt;\napc presets promote --from &lt;Plugin&gt;/Assets/presets/_wip --to &lt;Plugin&gt;/Assets/presets/Factory --dry-run</pre>' +
+    pager('09c-kit', null, '10-documentation');
+}
+
 function renderVideos() {
   return kicker('11', 'VIDEOS', 'YouTube tutorial series - 7 episodes and more to come') +
     '<div class="vidwrap"><iframe src="https://www.youtube.com/embed/videoseries?list=PLEOCbFL_Mq4o" title="APC YouTube tutorial series" allow="picture-in-picture" allowfullscreen></iframe></div>' +
@@ -851,7 +952,7 @@ function renderDocsIndex(docs) {
   return kicker('10', 'DOCUMENTATION', 'docs/*.md · live (' + (docs.total || 0) + ' files, ' + (docs.totalChapters || 0) + ' chapters)') +
     '<p><input class="docsearch mono" id="docsearch" placeholder="FILTER DOCUMENTS + CHAPTERS - live"></p>' +
     '<div id="doclist">' + items + '</div>' +
-    pager('09c-kit', null, 'doc-readme');
+    pager('09d-presets', null, 'doc-readme');
 }
 
 function renderDocSection(id, force) {
@@ -924,10 +1025,12 @@ async function boot() {
   paintTheme();
   $('#t-dark').onclick = () => setTheme('dark');
   $('#t-light').onclick = () => setTheme('light');
-  const [meta, cfg, plugins, skills, commands, designs, scripts, templates, tools, docs, update, consistency, standards, kit] =
-    await Promise.all([api('meta'), api('config'), api('plugins'), api('skills'), api('commands'), api('designs'), api('scripts'), api('templates'), api('tools'), api('docs'), api('update'), api('consistency'), api('standards'), api('kit')]);
+  const [meta, cfg, plugins, skills, commands, designs, scripts, templates, tools, docs, update, consistency, standards, kit, presetSystem, dependencies] =
+    await Promise.all([api('meta'), api('config'), api('plugins'), api('skills'), api('commands'), api('designs'), api('scripts'), api('templates'), api('tools'), api('docs'), api('update'), api('consistency'), api('standards'), api('kit'), api('preset-system'), api('dependencies')]);
   window.__std = standards ? Object.assign(standards, { edits: {} }) : null;
   window.__tools = tools;
+  window.__dependencies = dependencies;
+  window.__presetSystem = presetSystem;
   window.__meta = meta || {};
   window.__cfg = cfg || {};
   window.__update = update;
@@ -956,15 +1059,32 @@ async function boot() {
     '<section id="05-designs">' + renderDesigns(designs || {}) + '</section>' +
     '<section id="06-scripts">' + renderScripts(scripts || {}) + '</section>' +
     '<section id="07-templates">' + renderTemplates(templates || {}) + '</section>' +
-    '<section id="08-tools">' + (tools ? renderTools(tools) : '<p class="mono">tools unreachable [..]</p>') + '</section>' +
+    '<section id="08-tools">' + (tools ? renderTools(tools, dependencies) : '<p class="mono">tools unreachable [..]</p>') + '</section>' +
     '<section id="09-settings">' + renderSettings(cfg || {}) + '</section>' +
     '<section id="09b-standards">' + renderStandards(window.__std) + '</section>' +
     '<section id="09c-kit">' + renderKit(kit) + '</section>' +
+    '<section id="09d-presets">' + renderPresetSystem(presetSystem) + '</section>' +
     '<section id="10-documentation">' + renderDocsIndex(docs || { docs: [] }) + '</section>' +
     renderDocShell(order) +
     '<section id="11-videos">' + renderVideos() + '</section>' +
     '<section id="11-consistency">' + renderConsistency(consistency || { checks: [] }) + '</section>';
   enrichPluginDesignLinks((plugins || {}).plugins || []);
+  const dependencyButton = $('#dependency-refresh');
+  if (dependencyButton) dependencyButton.addEventListener('click', async () => {
+    dependencyButton.disabled = true;
+    dependencyButton.textContent = 'CHECKING UPSTREAM RELEASES...';
+    try {
+      const report = await api('dependencies?refresh=1');
+      if (!report) $('#dependency-report').innerHTML = '<p class="mono tok-warn">Upstream check failed. Try again later.</p>';
+      else {
+        window.__dependencies = report;
+        $('#dependency-report').innerHTML = renderDependencyReport(report);
+      }
+    } finally {
+      dependencyButton.disabled = false;
+      dependencyButton.textContent = 'CHECK UPSTREAM RELEASES';
+    }
+  });
   // docs search (live filter)
   const q = $('#docsearch');
   if (q) q.addEventListener('input', () => {
@@ -1026,5 +1146,5 @@ function paintDocActive(hash) {
     a.classList.toggle('on', on);
   });
 }
-window.__docShort = { 'doc-readme': 'README', 'doc-build-system': 'BUILD', 'doc-codex-compatibility': 'CODEX COMPAT', 'doc-codex-orchestration': 'CODEX ORCH', 'doc-command-reference': 'COMMANDS', 'doc-faq': 'FAQ', 'doc-github-actions': 'ACTIONS', 'doc-icon-management-guide': 'ICONS', 'doc-installer-creation': 'INSTALLER', 'doc-model-routing': 'MODELS', 'doc-plugin-development-lifecycle': 'LIFECYCLE', 'doc-project-structure': 'STRUCTURE', 'doc-ship-workflow': 'SHIP', 'doc-state-management-deep-dive': 'STATE', 'doc-troubleshooting-guide': 'TROUBLESHOOT', 'doc-webview-framework': 'WEBVIEW' };
+window.__docShort = { 'doc-readme': 'README', 'doc-build-system': 'BUILD', 'doc-codex-compatibility': 'CODEX COMPAT', 'doc-codex-orchestration': 'CODEX ORCH', 'doc-command-reference': 'COMMANDS', 'doc-faq': 'FAQ', 'doc-github-actions': 'ACTIONS', 'doc-icon-management-guide': 'ICONS', 'doc-installer-creation': 'INSTALLER', 'doc-model-routing': 'MODELS', 'doc-plugin-development-lifecycle': 'LIFECYCLE', 'doc-preset-system': 'PRESETS', 'doc-project-structure': 'STRUCTURE', 'doc-ship-workflow': 'SHIP', 'doc-state-management-deep-dive': 'STATE', 'doc-troubleshooting-guide': 'TROUBLESHOOT', 'doc-webview-framework': 'WEBVIEW' };
 document.addEventListener('DOMContentLoaded', boot);

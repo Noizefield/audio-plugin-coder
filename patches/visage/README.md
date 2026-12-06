@@ -1,29 +1,43 @@
 # Local patches for `_tools/visage`
 
-The `_tools/visage` submodule is pinned at upstream commit
-`968d7801` (2026-01-19, "Heat map utility functions.") from
-<https://github.com/VitalAudio/visage>. APC needs a few fixes on top of that pin.
-Submodules cannot carry local edits, so they live here as patch files.
+APC pins Visage to upstream release `v1.0.0`, commit
+`5754ff8184cd0ba47a6f0a54a5f4a71974301036` from
+<https://github.com/VitalAudio/visage>. APC's compatibility result is recorded
+against that exact commit in `schemas/apc-dependency-compatibility.json`.
+The local changes below stay as a patch so a clean submodule checkout can
+reproduce the tested source tree.
 
 ## Apply
 
-From the repository root, after `git submodule update --init _tools/visage`:
+The APC builder applies this patch automatically when the selected plugin uses
+Visage. After `git submodule update --init _tools/visage`, run the usual build
+command; the builder applies the patch to a clean checkout and recognizes an
+already-patched worktree without applying it twice.
+
+To apply it manually from the repository root:
 
 ```bash
 git -C _tools/visage apply ../../patches/visage/0001-fix-resize-leaks-and-dpi-clip.patch
 ```
 
-Check first with `git -C _tools/visage apply --check ...`. If the check fails, the patch
-is already applied or the submodule pin has moved; see the status table below.
+Check first with `git -C _tools/visage apply --check ...`. If that check fails,
+`git -C _tools/visage apply --reverse --check ...` distinguishes an already
+applied patch from source drift or a partial application.
 
-## What `0001-fix-resize-leaks-and-dpi-clip.patch` fixes
+## What the patch keeps
 
-| File | Fix | Upstream `main` (checked 2026-11-18, source read only) |
+| File | APC fix | Upstream status at v1.0.0 |
 |---|---|---|
-| `visage_graphics/layer.cpp` | `destroyFrameBuffer()` also destroys the read-back texture; it leaked on every resize and exhausted bgfx handles/VRAM during drag-resize | **Fixed upstream** |
-| `visage_ui/frame.h` | `setDpiScale()` re-derives bounds after a DPI change so the region is not left sized to the old raster | **Partly fixed upstream** (only when the frame has a parent; the root frame is still not re-baked) |
-| `visage_graphics/canvas.h`, `canvas.cpp` | Clamp bounds for a region/canvas are already device pixels; `setClampBounds(x, y, w, h)` multiplies by `state_.scale` again, so the clip shrinks to scale² when the raster runs below 1.0 dpi | **Still present upstream** |
-| `visage_graphics/canvas.cpp`, `layer.h` | `setWindowless()` / `setWindowlessRender()` with an unchanged size returns early instead of rebuilding the framebuffer, renderer and read-back on every resize tick | **Still present upstream** (performance, not correctness) |
+| `visage_graphics/canvas.cpp`, `canvas.h` | Avoid rebuilding windowless buffers at unchanged dimensions; use device-pixel clamp bounds without applying DPI scale twice. | Fixes retained; absent upstream. |
+| `visage_graphics/layer.h` | Avoid needless windowless render buffer work at unchanged dimensions. | Fix retained; absent upstream. |
+| `visage_ui/frame.h` | Re-bake the root frame when its DPI scale changes. | Fix retained; upstream only re-bakes child frames. |
 
-When the submodule is bumped to a newer upstream, drop the fixed hunks and keep only
-what is still needed.
+Visage v1.0.0 already includes APC's earlier framebuffer read-back texture
+cleanup, so that obsolete patch hunk was removed. The root adapter in
+`common/VisageJuceHost.h` supports both the prior two-argument and v1.0.0
+three-argument `Renderer::initialize` APIs.
+
+The exact pin plus patch was built with APC's standard Windows x64 workflow
+for Gnarly3 VST3 and Standalone targets, then passed Pluginval strictness 5.
+These results verify the recorded commit; another upstream commit is
+unverified until APC rebuilds and validates it.

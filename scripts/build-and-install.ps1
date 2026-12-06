@@ -80,6 +80,28 @@ Write-Host "Compiler jobs: $buildJobs (set APC_BUILD_JOBS to override)" -Foregro
 
 # 1. Configure with error monitoring
 Write-Host "Configuring build..." -ForegroundColor Yellow
+if ($UseVisage) {
+    $VisageDir = Join-Path $RootPath "_tools\visage"
+    $VisagePatch = Join-Path $RootPath "patches\visage\0001-fix-resize-leaks-and-dpi-clip.patch"
+    $GitCommand = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not (Test-Path $VisageDir)) { throw "Visage submodule is missing: $VisageDir. Run git submodule update --init _tools/visage." }
+    if (-not (Test-Path $VisagePatch)) { throw "Visage compatibility patch is missing: $VisagePatch" }
+    if (-not $GitCommand) { throw "Git is required to apply the APC Visage compatibility patch." }
+
+    & $GitCommand.Source -C $VisageDir apply --check $VisagePatch 2>$null
+    $PatchCheckExit = $LASTEXITCODE
+    if ($PatchCheckExit -eq 0) {
+        & $GitCommand.Source -C $VisageDir apply $VisagePatch
+        if ($LASTEXITCODE -ne 0) { throw "Could not apply the APC Visage compatibility patch: $VisagePatch" }
+        Write-Host "Applied APC Visage compatibility patch." -ForegroundColor DarkGray
+    } else {
+        & $GitCommand.Source -C $VisageDir apply --reverse --check $VisagePatch 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Visage source does not match the pinned commit or is partially patched. See patches/visage/README.md."
+        }
+        Write-Host "APC Visage compatibility patch is already applied." -ForegroundColor DarkGray
+    }
+}
 $visageFlag = if ($UseVisage) { "-DAPC_ENABLE_VISAGE:BOOL=ON" } else { "" }
 $pluginsFlag = "-DAPC_PLUGINS_DIR=`"$($ApcPaths.PluginsDir)`""
 $configureCommand = "cmake -S `"$RootPath`" -B `"$BuildDir`" -G `"Visual Studio 17 2022`" -A x64 --fresh $visageFlag $pluginsFlag"
