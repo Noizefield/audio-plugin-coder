@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `Set-PluginFramework` can run during the plan phase: it requires `ideation_complete` instead of `plan_complete`, which the plan skill only reaches afterwards. It also no longer resets `implementation_strategy` to `single-pass`.
+- Added `Complete-Phase` (`complete_phase` in Bash), which the dream, plan, design and impl skills call but which did not exist.
+- `validate-state-management.ps1` parses in Windows PowerShell 5.1, and covers the two functions above.
+- Skill and workflow snippets load `state-management.ps1` from the repository root; `$PSScriptRoot` is empty outside a script file.
+- The impl skill's setup check uses `Test-PluginState` and `_tools\JUCE` instead of the nonexistent `Validate-PhasePrerequisites` and a hardcoded `C:\JUCE`.
+
 ## [2.1.0] - 2026-12-06
 
 ### Added

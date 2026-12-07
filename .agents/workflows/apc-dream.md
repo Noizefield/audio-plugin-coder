@@ -51,7 +51,7 @@ description: "PHASE 2: Architecture - Define structure and select UI framework"
 
 **Prerequisites:**
 ```powershell
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 if (-not (Test-PluginState -PluginPath $PluginPath -RequiredPhase "ideation" -RequiredFiles @(".ideas/creative-brief.md", ".ideas/parameter-spec.md"))) {

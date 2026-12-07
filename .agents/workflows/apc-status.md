@@ -8,7 +8,7 @@ description: "Check current plugin state and progress"
 **Setup gate:** If `setup.completed` is false, warn once and suggest `/apc-setup` (do not hard-block).
 
 ```powershell
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 $state = Get-PluginState -PluginPath $PluginPath

@@ -69,7 +69,7 @@ Each phase should start with state validation:
 
 ```powershell
 # Import state management
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 # Validate prerequisites

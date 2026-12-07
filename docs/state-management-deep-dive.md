@@ -370,24 +370,6 @@ Add-StateError -PluginPath $PluginPath `
 
 ## Validation Functions
 
-### Validate-PhasePrerequisites
-
-Comprehensive prerequisite validation:
-
-```powershell
-$validation = Validate-PhasePrerequisites `
-    -PluginPath $PluginPath `
-    -CurrentPhase "code" `
-    -RequiredPhase "design_complete" `
-    -RequiredFiles @(".ideas/architecture.md")
-
-if (-not $validation.IsValid) {
-    Write-Host "Missing: $($validation.MissingFiles -join ', ')" -ForegroundColor Red
-    Write-Host "Current phase: $($validation.CurrentPhase)" -ForegroundColor Red
-    exit 1
-}
-```
-
 ### Test-CanvasImplementation
 
 WebView-specific validation:
@@ -563,7 +545,6 @@ Set-PluginFramework -PluginPath $PluginPath -Framework "webview" -Rationale "...
 | `Restore-PluginState` | Rollback to backup |
 | `Add-StateError` | Log error |
 | `Set-PluginFramework` | Select UI framework |
-| `Validate-PhasePrerequisites` | Comprehensive validation |
 | `Test-CanvasImplementation` | WebView validation |
 
 ---

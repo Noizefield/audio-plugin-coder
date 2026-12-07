@@ -10,7 +10,7 @@ description: "Decompose a goal and orchestrate APC subagent workers in parallel"
 **Prerequisites:**
 ```powershell
 # If the goal names a plugin, resolve and read its state first:
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 $state = Get-PluginState -PluginPath $PluginPath
 # Respect current_phase and ui_framework; never delegate edits to a
