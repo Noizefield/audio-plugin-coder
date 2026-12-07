@@ -10,7 +10,7 @@ description: "PHASE 4: Implementation - Build DSP and UI code"
 
 **Prerequisites:**
 ```powershell
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 $state = Get-PluginState -PluginPath $PluginPath

@@ -43,7 +43,7 @@ Initialize the project tracking file in the plugin root using the standardized s
 **Use the state management system:**
 ```powershell
 # Import state management
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 # Initialize state

@@ -176,6 +176,25 @@ function Update-PluginState {
     }
 }
 
+function Complete-Phase {
+<#
+.SYNOPSIS
+    Mark a lifecycle phase complete: -Phase "plan" sets current_phase to "plan_complete"
+#>
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$PluginPath,
+
+        [Parameter(Mandatory=$true)]
+        [ValidateSet("ideation","plan","design","code","ship")]
+        [string]$Phase,
+
+        [hashtable]$Updates = @{}
+    )
+
+    return Update-PluginState -PluginPath $PluginPath -Phase "$($Phase.ToLower())_complete" -Updates $Updates
+}
+
 function Test-PluginState {
     param(
         [Parameter(Mandatory=$true)]
@@ -386,9 +405,9 @@ function Set-PluginFramework {
         [string]$Rationale
     )
     
-    # Validate framework selection prerequisites
-    if (-not (Test-PluginState -PluginPath $PluginPath -RequiredPhase "plan_complete")) {
-        Write-Error "Cannot set framework - planning phase not complete (Check status.json)"
+    # The framework is chosen during planning, so only ideation has to be finished
+    if (-not (Test-PluginState -PluginPath $PluginPath -RequiredPhase "ideation_complete")) {
+        Write-Error "Cannot set framework - ideation phase not complete (Check status.json)"
         return $false
     }
     
@@ -397,7 +416,6 @@ function Set-PluginFramework {
         "ui_framework" = $Framework
         "framework_selection.decision" = $Framework
         "framework_selection.rationale" = $Rationale
-        "framework_selection.implementation_strategy" = "single-pass"
     }
     
     if (Update-PluginState -PluginPath $PluginPath -Updates $updates) {

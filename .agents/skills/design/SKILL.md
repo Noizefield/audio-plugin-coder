@@ -19,7 +19,7 @@ Check if `design_library/manifest.json` exists and count available designs.
 **Import state management:**
 ```powershell
 # Import state management module
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 ```
 

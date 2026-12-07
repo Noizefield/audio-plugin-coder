@@ -18,7 +18,7 @@ description: "PHASE 5: Packaging - Create cross-platform installers and distribu
 ## Prerequisites
 
 ```powershell
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 $state = Get-PluginState -PluginPath $PluginPath

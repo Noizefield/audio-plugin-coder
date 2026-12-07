@@ -210,6 +210,21 @@ update_plugin_state() {
     fi
 }
 
+complete_phase() {
+    # Mark a lifecycle phase complete ("plan" sets current_phase to "plan_complete")
+    # Usage: complete_phase <PluginPath> <ideation|plan|design|code|ship> [key=value ...]
+    local plugin_path="$1"
+    local phase="$2"
+    shift 2
+
+    if ! _array_contains "$phase" ideation plan design code ship; then
+        echo "ERROR: Phase must be one of: ideation, plan, design, code, ship" >&2
+        return 1
+    fi
+
+    update_plugin_state "$plugin_path" --phase "${phase}_complete" "$@"
+}
+
 test_plugin_state() {
     # Validate plugin state prerequisites
     # Usage: test_plugin_state <PluginPath> [--required-phase <phase>] [--required-files <file1> <file2> ...]
@@ -413,6 +428,5 @@ set_plugin_framework() {
 
     update_plugin_state "$plugin_path" \
         --framework "$framework" \
-        "framework_selection.rationale=$rationale" \
-        "framework_selection.implementation_strategy=single-pass"
+        "framework_selection.rationale=$rationale"
 }

@@ -37,7 +37,7 @@ function Test-StateManagementSystem {
 
     try {
         . $modulePath
-        Write-Host "✓ Module loaded successfully" -ForegroundColor Green
+        Write-Host "[OK] Module loaded successfully" -ForegroundColor Green
     } catch {
         Write-Error "Failed to load module: $($_.Exception.Message)"
         return $false
@@ -60,7 +60,7 @@ function Test-StateManagementSystem {
     try {
         $jsonContent = Get-Content $templatePath -Raw
         $template = $jsonContent | ConvertFrom-Json
-        Write-Host "✓ Template loaded successfully" -ForegroundColor Green
+        Write-Host "[OK] Template loaded successfully" -ForegroundColor Green
     } catch {
         Write-Error "Failed to load template: $($_.Exception.Message)"
         return $false
@@ -82,14 +82,14 @@ function Test-StateManagementSystem {
             return $false
         }
     }
-    Write-Host "✓ All required fields present" -ForegroundColor Green
+    Write-Host "[OK] All required fields present" -ForegroundColor Green
 
     # 4. Test Function Availability
     Write-Host "4. Testing function availability..." -ForegroundColor Yellow
     $requiredFunctions = @(
         'New-PluginState', 'Update-PluginState', 'Test-PluginState', 
         'Test-StateSchema', 'Backup-PluginState', 'Restore-PluginState',
-        'Get-PluginState', 'Add-StateError'
+        'Get-PluginState', 'Add-StateError', 'Set-PluginFramework', 'Complete-Phase'
     )
 
     foreach ($func in $requiredFunctions) {
@@ -98,7 +98,7 @@ function Test-StateManagementSystem {
             return $false
         }
     }
-    Write-Host "✓ All functions available" -ForegroundColor Green
+    Write-Host "[OK] All functions available" -ForegroundColor Green
 
     # 5. Test Plugin State Creation
     Write-Host "5. Testing plugin state creation..." -ForegroundColor Yellow
@@ -125,7 +125,7 @@ function Test-StateManagementSystem {
              return $false
         }
 
-        Write-Host "✓ Plugin state created" -ForegroundColor Green
+        Write-Host "[OK] Plugin state created" -ForegroundColor Green
     } catch {
         Write-Error "Failed to create state: $($_.Exception.Message)"
         return $false
@@ -152,7 +152,7 @@ function Test-StateManagementSystem {
             return $false
         }
 
-        Write-Host "✓ State updated successfully" -ForegroundColor Green
+        Write-Host "[OK] State updated successfully" -ForegroundColor Green
     } catch {
         Write-Error "Failed to update state: $($_.Exception.Message)"
         return $false
@@ -166,7 +166,7 @@ function Test-StateManagementSystem {
             Write-Error "State validation failed (Should have passed)"
             return $false
         }
-        Write-Host "✓ State validation passed" -ForegroundColor Green
+        Write-Host "[OK] State validation passed" -ForegroundColor Green
     } catch {
         Write-Error "State validation error: $($_.Exception.Message)"
         return $false
@@ -180,7 +180,7 @@ function Test-StateManagementSystem {
             Write-Error "Backup failed to produce a file"
             return $false
         }
-        Write-Host "✓ Backup created: $backupFile" -ForegroundColor Green
+        Write-Host "[OK] Backup created: $backupFile" -ForegroundColor Green
         
         # Test restore
         $restoreResult = Restore-PluginState -PluginPath $testPluginPath -BackupFile $backupFile
@@ -188,7 +188,7 @@ function Test-StateManagementSystem {
             Write-Error "Restore-PluginState returned false"
             return $false
         }
-        Write-Host "✓ Restore successful" -ForegroundColor Green
+        Write-Host "[OK] Restore successful" -ForegroundColor Green
     } catch {
         Write-Error "Backup/restore error: $($_.Exception.Message)"
         return $false
@@ -208,7 +208,7 @@ function Test-StateManagementSystem {
             Write-Error "Error not logged in status.json"
             return $false
         }
-        Write-Host "✓ Error recovery working" -ForegroundColor Green
+        Write-Host "[OK] Error recovery working" -ForegroundColor Green
     } catch {
         Write-Error "Error recovery test failed: $($_.Exception.Message)"
         return $false
@@ -217,22 +217,44 @@ function Test-StateManagementSystem {
     # 10. Test Framework Selection (The Fork)
     Write-Host "10. Testing framework selection..." -ForegroundColor Yellow
     try {
-        $result = Update-PluginState -PluginPath $testPluginPath -Phase "plan_complete" -Framework "visage" -Updates @{
-            "complexity_score" = 3
-            "framework_selection.rationale" = "Test rationale"
-        }
-        
-        if (-not $result) {
+        # The calls the apc-plan skill makes, in its order, starting from ideation_complete
+        if (-not (Set-PluginFramework -PluginPath $testPluginPath -Framework "webview" -Rationale "Test rationale")) {
             Write-Error "Framework selection failed"
             return $false
         }
-        
+
+        $result = Complete-Phase -PluginPath $testPluginPath -Phase "plan" -Updates @{
+            "complexity_score" = 3
+            "framework_selection.implementation_strategy" = "phased"
+        }
+        if (-not $result) {
+            Write-Error "Complete-Phase failed"
+            return $false
+        }
+
         $state = Get-PluginState -PluginPath $testPluginPath
+        $last = @($state.phase_history)[-1]
+        if ($state.current_phase -ne "plan_complete" -or $last.phase -ne "plan_complete" -or $last.framework_selected -ne "webview") {
+            Write-Error "Planning not recorded correctly: $($state.current_phase), history $($last.phase) / $($last.framework_selected)"
+            return $false
+        }
+
+        # Changing the framework afterwards must leave the implementation strategy alone
+        if (-not (Set-PluginFramework -PluginPath $testPluginPath -Framework "visage" -Rationale "Changed")) {
+            Write-Error "Changing the framework failed"
+            return $false
+        }
+
+        $state = Get-PluginState -PluginPath $testPluginPath
+        if ($state.framework_selection.implementation_strategy -ne "phased") {
+            Write-Error "Strategy was overwritten. Expected 'phased', got '$($state.framework_selection.implementation_strategy)'"
+            return $false
+        }
         if ($state.ui_framework -ne "visage") {
             Write-Error "Framework not set correctly. Expected 'visage', got '$($state.ui_framework)'"
             return $false
         }
-        Write-Host "✓ Framework selection working" -ForegroundColor Green
+        Write-Host "[OK] Framework selection working" -ForegroundColor Green
     } catch {
         Write-Error "Framework selection error: $($_.Exception.Message)"
         return $false
@@ -254,7 +276,7 @@ function Test-StateManagementSystem {
     if (Test-Path $testPluginPath) {
         try {
             Remove-Item $testPluginPath -Recurse -Force -ErrorAction Stop
-            Write-Host "✓ Cleanup complete" -ForegroundColor Green
+            Write-Host "[OK] Cleanup complete" -ForegroundColor Green
         } catch {
             Write-Warning "Could not fully remove test directory. (File lock persists). Manual cleanup required for: $testPluginPath"
         }

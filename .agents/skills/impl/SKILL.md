@@ -19,7 +19,7 @@ description: Implement an APC audio plugin's DSP and parameter processing during
 **State Validation:**
 ```powershell
 # Import state management module
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
 # Validate prerequisites
@@ -703,19 +703,19 @@ After implementation complete:
 **Step 1: Validate JUCE/CMake setup**
 ```powershell
 # Import state management module
-. "$PSScriptRoot\..\scripts\state-management.ps1"
+. .\scripts\state-management.ps1
 $PluginPath = Get-ApcPluginPath -PluginName $PluginName
 
-# Validate prerequisites using standardized function
-if (-not (Validate-PhasePrerequisites -PluginPath $PluginPath -CurrentPhase "code" -RequiredPhase "design_complete" -RequiredFiles @(".ideas/architecture.md", ".ideas/plan.md"))) {
+# Validate prerequisites
+if (-not (Test-PluginState -PluginPath $PluginPath -RequiredPhase "design_complete" -RequiredFiles @(".ideas/architecture.md", ".ideas/plan.md"))) {
     Write-Host "ERROR: Prerequisites not met. Complete design phase first." -ForegroundColor Red
     exit 1
 }
 
 # Check JUCE installation
-if (-not (Test-Path "C:\JUCE")) {
-    Write-Host "ERROR: JUCE not found at C:\JUCE" -ForegroundColor Red
-    Write-Host "Please install JUCE 9 (pin 9.0.1) and set up the project correctly" -ForegroundColor Yellow
+if (-not (Test-Path "_tools\JUCE\CMakeLists.txt")) {
+    Write-Host "ERROR: JUCE not found at _tools\JUCE" -ForegroundColor Red
+    Write-Host "Run /apc-setup to install it (JUCE 9, pin 9.0.1)" -ForegroundColor Yellow
     exit 1
 }
 
